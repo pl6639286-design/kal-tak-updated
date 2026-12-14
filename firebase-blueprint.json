@@ -1,0 +1,107 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated reader profile for Kal Tak",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name of the reader",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Avatar image URL",
+          "maxLength": 500
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "Reader language preference",
+          "enum": ["en", "hi"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile creation server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Profile update server timestamp"
+        }
+      },
+      "required": ["uid", "displayName", "email", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "SavedArticle": {
+      "title": "SavedArticle",
+      "description": "Bookmarked news article belonging to a reader",
+      "type": "object",
+      "properties": {
+        "articleId": {
+          "type": "string",
+          "description": "Article identifier",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Article category",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "titleEn": {
+          "type": "string",
+          "description": "English article title",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "titleHi": {
+          "type": "string",
+          "description": "Hindi article title",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Bookmark creation server timestamp"
+        }
+      },
+      "required": ["articleId", "ownerId", "category", "titleEn", "titleHi", "savedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private reader profile documents keyed by Firebase Auth UID"
+    },
+    "/users/{userId}/savedArticles/{articleId}": {
+      "schema": { "$ref": "#/entities/SavedArticle" },
+      "description": "Saved/bookmarked articles scoped to each authenticated user"
+    }
+  }
+}
