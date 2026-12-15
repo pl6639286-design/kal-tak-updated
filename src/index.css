@@ -86,6 +86,7 @@ button { font: inherit; cursor: pointer; }
 .footer-ad { width: min(1180px, 92%); margin-bottom: 0; background: #202b40; border-color: #526078; color: #cbd5e1; }
 :root[data-theme="dark"] body { background: #0d1320; color: #e5eaf2; }
 :root[data-theme="dark"] .header,
+:root[data-theme="dark"] .nav,
 :root[data-theme="dark"] .news-card,
 :root[data-theme="dark"] .category,
 :root[data-theme="dark"] .article-modal { background: #151e2e; color: #e5eaf2; }
@@ -101,8 +102,9 @@ button { font: inherit; cursor: pointer; }
 :root[data-theme="dark"] .about-section p { color: #aab6c8; }
 :root[data-theme="dark"] .language-btn,
 :root[data-theme="dark"] .theme-btn { background: #1b273a; border-color: #3b4960; color: #e5eaf2; }
-:root[data-theme="dark"] .search-box { border-color: #3b4960; }
+:root[data-theme="dark"] .search-box { background: #1b273a; border-color: #3b4960; color: #cbd5e1; }
 :root[data-theme="dark"] .search-box input { color: #e5eaf2; }
+:root[data-theme="dark"] .search-box input::placeholder { color: #94a3b8; }
 :root[data-theme="dark"] .category { border-color: #3b4960; color: #cbd5e1; }
 :root[data-theme="dark"] .about-section { background: #111a29; }
 :root[data-theme="dark"] .breaking { background: #351d27; border-color: #57303a; }
@@ -111,8 +113,11 @@ button { font: inherit; cursor: pointer; }
 :root[data-theme="dark"] .news-section { border-top-color: #29364a; }
 :root[data-theme="dark"] .about-section { border-top-color: #29364a; border-bottom-color: #29364a; }
 :root[data-theme="dark"] .close-btn { background: #1b273a; border-color: #3b4960; color: #e5eaf2; }
-:root[data-theme="dark"] .nav a { color: #cbd5e1; }
-:root[data-theme="dark"] .nav a:hover { color: #ff8a93; border-bottom-color: #ff8a93; }
+:root[data-theme="dark"] .nav a,
+:root[data-theme="dark"] .nav-btn { color: #e2e8f0; }
+:root[data-theme="dark"] .nav a:hover,
+:root[data-theme="dark"] .nav-btn:hover,
+:root[data-theme="dark"] .nav-btn.active { color: #ff8a93; border-bottom-color: #ff8a93; }
 @media (max-width: 650px) {
   .topbar-inner { align-items: flex-start; flex-direction: column; }
   .topbar-right { flex-wrap: wrap; gap: 8px 14px; }
@@ -124,15 +129,15 @@ button { font: inherit; cursor: pointer; }
 .nav-btn {
   border: none;
   background: transparent;
-  color: inherit;
-  padding: 16px 0;
+  color: #44403c;
+  padding: 14px 0;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 .nav-btn:hover,
 .nav-btn.active {
-  color: #d92332;
+  color: #b91c1c;
 }
 .login-header-btn {
   display: inline-flex;

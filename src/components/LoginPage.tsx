@@ -55,8 +55,8 @@ export default function LoginPage({
         const host = typeof window !== "undefined" ? window.location.hostname : "";
         setErrorMessage(
           hi
-            ? `यह डोमेन (${host}) Firebase लॉगिन के लिए अधिकृत नहीं है। (${code})`
-            : `This domain (${host}) is not authorized in Firebase Auth settings. (${code})`
+            ? `यह डोमेन (${host}) Firebase लॉगिन के लिए अधिकृत नहीं है। Firebase Console → Authentication → Settings → Authorized domains में "${host}" जोड़ें। (${code})`
+            : `This domain (${host}) is not authorized in Firebase Auth. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains. (${code})`
         );
       } else if (
         code === "auth/internal-error" ||
