@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
+import AdminPanel from "./components/AdminPanel";
 import AdSlot from "./components/AdSlot";
+import CnaInternationalView from "./components/CnaInternationalView";
+import EPaperModal from "./components/EPaperModal";
 import LoginPage from "./components/LoginPage";
+import NewsletterForm from "./components/NewsletterForm";
 import WeatherWidget from "./components/WeatherWidget";
+import YouTubeLiveSection from "./components/YouTubeLiveSection";
 import {
   auth,
   collection,
@@ -17,24 +22,32 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  type Timestamp,
   where,
   type User,
 } from "./firebase";
+import {
+  isVerifiedOwner,
+  type AdminArticleDoc,
+  type ArticleItem,
+  type CnaArticleDetail,
+  type CnaFeedItem,
+  type EPaperEditionDoc,
+  type Language,
+  type SiteLiveSettingDoc,
+  type YouTubeLiveStatus,
+} from "./types/editorial";
 
-type Language = "en" | "hi";
-type ViewMode = "home" | "login";
+type ViewMode = "home" | "login" | "admin" | "live" | "cna";
 
-type ArticleItem = {
-  id: string;
-  category: string;
-  title: string;
-  description: string;
-  content: string;
-  image: string;
-  url: string;
-  publishedAt: string;
-  sourceName: string;
-};
+function toIsoDate(value: unknown): string {
+  if (!value) return new Date().toISOString();
+  if (typeof (value as Timestamp)?.toDate === "function") {
+    return (value as Timestamp).toDate().toISOString();
+  }
+  if (typeof value === "string") return value;
+  return new Date().toISOString();
+}
 
 type FallbackArticle = {
   id: string;
@@ -240,6 +253,17 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [savedArticlesMap, setSavedArticlesMap] = useState<Record<string, ArticleItem>>({});
+  const [adminArticleDocs, setAdminArticleDocs] = useState<AdminArticleDoc[]>([]);
+  const [latestEpaper, setLatestEpaper] = useState<EPaperEditionDoc | null>(null);
+  const [epaperModalOpen, setEpaperModalOpen] = useState(false);
+
+  const [youtubeLiveStatus, setYoutubeLiveStatus] = useState<YouTubeLiveStatus | null>(null);
+  const [liveSetting, setLiveSetting] = useState<SiteLiveSettingDoc | null>(null);
+  const [cnaItems, setCnaItems] = useState<CnaFeedItem[]>([]);
+  const [loadingCna, setLoadingCna] = useState(true);
+  const [cnaError, setCnaError] = useState<string | null>(null);
+  const [cnaArticleDetail, setCnaArticleDetail] = useState<CnaArticleDetail | null>(null);
+  const [loadingCnaArticle, setLoadingCnaArticle] = useState(false);
 
   useEffect(() => {
     const savedTheme = window.localStorage.getItem("kal-tak-theme");
@@ -393,7 +417,131 @@ export default function App() {
     return unsubscribe;
   }, [authReady, user, language]);
 
+  useEffect(() => {
+    const publishedQuery = query(
+      collection(db, "articles"),
+      where("published", "==", true),
+      limit(30)
+    );
+    const unsubscribe = onSnapshot(
+      publishedQuery,
+      (snapshot) => {
+        const docs = snapshot.docs.map((d) => d.data() as AdminArticleDoc);
+        docs.sort((a, b) => Date.parse(toIsoDate(b.updatedAt || b.createdAt)) - Date.parse(toIsoDate(a.updatedAt || a.createdAt)));
+        setAdminArticleDocs(docs);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, "articles");
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const epaperRef = doc(db, "epapers", "latest");
+    const unsubscribe = onSnapshot(
+      epaperRef,
+      (snap) => {
+        setLatestEpaper(snap.exists() ? (snap.data() as EPaperEditionDoc) : null);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, "epapers/latest");
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const settingRef = doc(db, "siteSettings", "liveStream");
+    const unsubscribe = onSnapshot(
+      settingRef,
+      (snap) => {
+        setLiveSetting(snap.exists() ? (snap.data() as SiteLiveSettingDoc) : null);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.GET, "siteSettings/liveStream");
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  const fetchYoutubeLiveStatus = async () => {
+    try {
+      const res = await fetch("/api/youtube-live");
+      if (!res.ok) return;
+      const data = (await res.json()) as YouTubeLiveStatus;
+      setYoutubeLiveStatus(data);
+    } catch {
+      // Non-fatal polling error
+    }
+  };
+
+  useEffect(() => {
+    void fetchYoutubeLiveStatus();
+    const interval = window.setInterval(() => {
+      void fetchYoutubeLiveStatus();
+    }, 45 * 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const fetchCnaFeed = async () => {
+    setLoadingCna(true);
+    setCnaError(null);
+    try {
+      const res = await fetch("/api/cna/feed");
+      const data = (await res.json()) as { items?: CnaFeedItem[]; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      setCnaItems(Array.isArray(data.items) ? data.items : []);
+    } catch (err) {
+      setCnaError(
+        err instanceof Error ? err.message : "Could not load CNA International feed."
+      );
+    } finally {
+      setLoadingCna(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchCnaFeed();
+  }, []);
+
+  useEffect(() => {
+    const articleUrl = selectedArticle?.url || "";
+    if (!articleUrl.startsWith("https://www.channelnewsasia.com/")) {
+      setCnaArticleDetail(null);
+      setLoadingCnaArticle(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingCnaArticle(true);
+    setCnaArticleDetail(null);
+
+    const loadFullCna = async () => {
+      try {
+        const res = await fetch(`/api/cna/article?url=${encodeURIComponent(articleUrl)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as CnaArticleDetail;
+        if (!cancelled) {
+          setCnaArticleDetail(data);
+        }
+      } catch {
+        // Fallback cleanly to RSS summary if full article fetch fails
+      } finally {
+        if (!cancelled) setLoadingCnaArticle(false);
+      }
+    };
+
+    void loadFullCna();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedArticle?.url]);
+
   const hi = language === "hi";
+  const ownerVerified = isVerifiedOwner(user);
 
   const starterArticles: ArticleItem[] = useMemo(
     () =>
@@ -411,6 +559,32 @@ export default function App() {
     [language]
   );
 
+  const editorialArticles: ArticleItem[] = useMemo(() => {
+    const q = searchInput.trim().toLowerCase();
+    return adminArticleDocs
+      .map((item) => ({
+        id: item.articleId,
+        category: item.category,
+        title: (hi ? item.titleHi : item.titleEn) || item.titleEn,
+        description: (hi ? item.summaryHi : item.summaryEn) || item.summaryEn,
+        content: (hi ? item.contentHi : item.contentEn) || item.contentEn,
+        image: item.imageUrl || CATEGORY_IMAGE_MAP[item.category] || CATEGORY_IMAGE_MAP.India,
+        url: "",
+        publishedAt: toIsoDate(item.updatedAt || item.createdAt),
+        sourceName: item.sourceName || "Kal Tak Desk",
+        isEditorial: true,
+      }))
+      .filter((item) => {
+        const matchesCategory = category === "All News" || item.category === category;
+        const matchesSearch =
+          !q ||
+          item.title.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q) ||
+          item.content.toLowerCase().includes(q);
+        return matchesCategory && matchesSearch;
+      });
+  }, [adminArticleDocs, hi, category, searchInput]);
+
   const displayedArticles: ArticleItem[] = useMemo(() => {
     if (category === "Saved") {
       const savedList = Object.values(savedArticlesMap);
@@ -421,12 +595,14 @@ export default function App() {
     }
 
     if (liveArticles.length > 0) {
-      return liveArticles;
+      return [...editorialArticles, ...liveArticles];
     }
 
-    if (loadingNews) return [];
+    if (loadingNews) {
+      return editorialArticles;
+    }
 
-    return starterArticles.filter((article) => {
+    const filteredStarter = starterArticles.filter((article) => {
       const matchesCategory = category === "All News" || article.category === category;
       const q = searchInput.trim().toLowerCase();
       const matchesSearch =
@@ -435,7 +611,17 @@ export default function App() {
         article.description.toLowerCase().includes(q);
       return matchesCategory && matchesSearch;
     });
-  }, [category, liveArticles, loadingNews, starterArticles, savedArticlesMap, searchInput]);
+
+    return [...editorialArticles, ...filteredStarter];
+  }, [
+    category,
+    editorialArticles,
+    liveArticles,
+    loadingNews,
+    starterArticles,
+    savedArticlesMap,
+    searchInput,
+  ]);
 
   const leadArticle = displayedArticles[0] || null;
   const topDigestArticles = displayedArticles.slice(1, 5);
@@ -551,6 +737,18 @@ export default function App() {
             <button className="language-btn" onClick={() => void handleToggleLanguage()}>
               {hi ? "English" : "हिंदी"}
             </button>
+            {ownerVerified && (
+              <button
+                type="button"
+                className={view === "admin" ? "admin-header-btn active" : "admin-header-btn"}
+                onClick={() => {
+                  setView("admin");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              >
+                {hi ? "एडमिन पैनल" : "Admin Panel"}
+              </button>
+            )}
             <button
               type="button"
               className={user ? "login-header-btn signed-in" : "login-header-btn"}
@@ -588,6 +786,15 @@ export default function App() {
           <a href="#latest" onClick={() => setView("home")}>
             {hi ? "ताजा खबरें" : "Latest News"}
           </a>
+          {latestEpaper && (
+            <button
+              type="button"
+              className="nav-btn nav-epaper-btn"
+              onClick={() => setEpaperModalOpen(true)}
+            >
+              📰 {hi ? "ई-पेपर (PDF)" : "E-Paper (PDF)"}
+            </button>
+          )}
           <a href="#about" onClick={() => setView("home")}>
             {hi ? "हमारे बारे में" : "About Us"}
           </a>
@@ -601,12 +808,45 @@ export default function App() {
           >
             {user ? (hi ? "मेरा खाता" : "Account") : hi ? "लॉगिन" : "Login"}
           </button>
-          <a href="https://youtube.com/@metrixgaming-br?si=3l_pdnwMedI03u1e" target="_blank" rel="noreferrer">
-            YouTube
-          </a>
-          <a href="https://www.channelnewsasia.com/international" target="_blank" rel="noreferrer">
+          {ownerVerified && (
+            <button
+              type="button"
+              className={view === "admin" ? "nav-btn active" : "nav-btn"}
+              onClick={() => {
+                setView("admin");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+            >
+              {hi ? "एडमिन पैनल" : "Admin Panel"}
+            </button>
+          )}
+          <button
+            type="button"
+            className={view === "live" ? "nav-btn active nav-live-btn" : "nav-btn nav-live-btn"}
+            onClick={() => {
+              setView("live");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          >
+            {youtubeLiveStatus?.isLive || liveSetting?.mode === "manual" ? (
+              <>
+                <span className="live-pulse-dot" aria-hidden="true" />{" "}
+                {hi ? "लाइव टीवी" : "LIVE TV"}
+              </>
+            ) : (
+              <>▶ {hi ? "YouTube लाइव" : "YouTube Live"}</>
+            )}
+          </button>
+          <button
+            type="button"
+            className={view === "cna" ? "nav-btn active" : "nav-btn"}
+            onClick={() => {
+              setView("cna");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          >
             CNA International
-          </a>
+          </button>
         </div>
       </nav>
 
@@ -621,29 +861,111 @@ export default function App() {
             setLoginPrompt(null);
             setView("home");
           }}
+          onOpenAdmin={() => {
+            setLoginPrompt(null);
+            setView("admin");
+          }}
+        />
+      ) : view === "admin" ? (
+        <AdminPanel
+          language={language}
+          user={user}
+          authReady={authReady}
+          latestEpaper={latestEpaper}
+          liveSetting={liveSetting}
+          onBackToHome={() => setView("home")}
+          onOpenLogin={openLoginPage}
+          onOpenEpaperPreview={() => setEpaperModalOpen(true)}
+        />
+      ) : view === "live" ? (
+        <YouTubeLiveSection
+          language={language}
+          liveStatus={youtubeLiveStatus}
+          liveSetting={liveSetting}
+          fullPage
+          onRefresh={() => void fetchYoutubeLiveStatus()}
+          onBackToHome={() => setView("home")}
+        />
+      ) : view === "cna" ? (
+        <CnaInternationalView
+          language={language}
+          items={cnaItems}
+          loading={loadingCna}
+          error={cnaError}
+          onRefresh={() => void fetchCnaFeed()}
+          onOpenStory={(item) =>
+            setSelectedArticle({
+              id: item.id,
+              category: "World",
+              title: item.title,
+              description: item.description,
+              content: item.description,
+              image: item.image,
+              url: item.url,
+              publishedAt: item.publishedAt,
+              sourceName: item.sourceName,
+            })
+          }
+          onBackToHome={() => setView("home")}
+          isArticleSaved={isArticleSaved}
+          onToggleSave={(item) =>
+            void handleToggleSaveArticle({
+              id: item.id,
+              category: "World",
+              title: item.title,
+              description: item.description,
+              content: item.description,
+              image: item.image,
+              url: item.url,
+              publishedAt: item.publishedAt,
+              sourceName: item.sourceName,
+            })
+          }
         />
       ) : (
         <>
           <section className="breaking">
             <div className="container breaking-inner">
               <span className="breaking-label">{hi ? "ब्रेकिंग न्यूज़" : "BREAKING"}</span>
-              {leadArticle ? (
-                <button
-                  type="button"
-                  className="breaking-headline-btn"
-                  onClick={() => setSelectedArticle(leadArticle)}
-                >
-                  {leadArticle.title}
-                </button>
-              ) : (
-                <span>
-                  {hi
-                    ? "कल तक पर पढ़ें देश और दुनिया की ताजा खबरें"
-                    : "Read national and international headlines on Kal Tak"}
-                </span>
-              )}
+              <div className="breaking-content-row">
+                {leadArticle ? (
+                  <button
+                    type="button"
+                    className="breaking-headline-btn"
+                    onClick={() => setSelectedArticle(leadArticle)}
+                  >
+                    {leadArticle.title}
+                  </button>
+                ) : (
+                  <span>
+                    {hi
+                      ? "कल तक पर पढ़ें देश और दुनिया की ताजा खबरें"
+                      : "Read national and international headlines on Kal Tak"}
+                  </span>
+                )}
+                {latestEpaper && (
+                  <button
+                    type="button"
+                    className="epaper-pill-btn"
+                    onClick={() => setEpaperModalOpen(true)}
+                  >
+                    📰 {hi ? "आज का ई-पेपर पढ़ें" : "Today's E-Paper PDF"}
+                  </button>
+                )}
+              </div>
             </div>
           </section>
+
+          <YouTubeLiveSection
+            language={language}
+            liveStatus={youtubeLiveStatus}
+            liveSetting={liveSetting}
+            onRefresh={() => void fetchYoutubeLiveStatus()}
+            onOpenLiveTvPage={() => {
+              setView("live");
+              window.scrollTo({ top: 0, behavior: "smooth" });
+            }}
+          />
 
           <section className="container editorial-hero" id="home">
             {leadArticle ? (
@@ -843,88 +1165,117 @@ export default function App() {
             <AdSlot placement="infeed" language={language} className="infeed-ad" />
           </section>
 
-          {selectedArticle && (
-            <div className="modal-backdrop" onClick={() => setSelectedArticle(null)}>
-              <div className="article-modal" onClick={(e) => e.stopPropagation()}>
-                <button
-                  className="close-btn"
-                  onClick={() => setSelectedArticle(null)}
-                  aria-label="Close article"
-                >
-                  ×
-                </button>
-                <div className="modal-media-wrap">
-                  <NewsImage
-                    src={selectedArticle.image}
-                    alt={selectedArticle.title}
-                    category={selectedArticle.category}
-                    categoryLabel={getCategoryLabel(selectedArticle.category)}
-                  />
-                </div>
-                <div className="story-meta-line">
-                  <span className="story-meta-accent">{getCategoryLabel(selectedArticle.category)}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{selectedArticle.sourceName}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{formatPublishedTime(selectedArticle.publishedAt, hi)}</span>
-                </div>
-                <h2>{selectedArticle.title}</h2>
-                {selectedArticle.description && (
-                  <p className="modal-lead">{selectedArticle.description}</p>
-                )}
-                {selectedArticle.content &&
-                  selectedArticle.content !== selectedArticle.description && (
-                    <p>{selectedArticle.content}</p>
-                  )}
-                <div className="modal-actions">
-                  <button
-                    type="button"
-                    className={isArticleSaved(selectedArticle.id) ? "save-btn saved" : "save-btn"}
-                    onClick={() => void handleToggleSaveArticle(selectedArticle)}
-                  >
-                    {isArticleSaved(selectedArticle.id)
-                      ? hi
-                        ? "★ सहेजी गई"
-                        : "★ Saved"
-                      : hi
-                      ? "☆ खबर सहेजें"
-                      : "☆ Save Story"}
-                  </button>
-                  {safeExternalUrl(selectedArticle.url) && (
-                    <a
-                      className="primary-btn"
-                      href={safeExternalUrl(selectedArticle.url)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      {hi
-                        ? `${selectedArticle.sourceName} पर पूरी रिपोर्ट पढ़ें ↗`
-                        : `Read Full Article on ${selectedArticle.sourceName} ↗`}
-                    </a>
-                  )}
-                </div>
+          <section className="container cna-home-section">
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">
+                  {hi ? "अंतरराष्ट्रीय न्यूज़ डेस्क (मिरर्ड)" : "CNA INTERNATIONAL EDITION"}
+                </span>
+                <h2>{hi ? "CNA International की ताज़ा खबरें" : "CNA International — Live Desk"}</h2>
               </div>
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => {
+                  setView("cna");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              >
+                {hi ? "पूरा CNA International पेज खोलें" : "Open CNA International Page"} →
+              </button>
             </div>
-          )}
 
-          <section className="container source-section">
-            <div>
-              <span className="eyebrow">{hi ? "अंतरराष्ट्रीय न्यूज़ सोर्स" : "INTERNATIONAL NEWS SOURCE"}</span>
-              <h2>{hi ? "CNA International से जुड़ें" : "Follow CNA International"}</h2>
-              <p>
-                {hi
-                  ? "एशिया और दुनिया की खबरों के लिए CNA International की आधिकारिक वेबसाइट देखें।"
-                  : "Explore Asia and global updates from Channel NewsAsia's official international news page."}
+            {cnaItems.length > 0 ? (
+              <div className="news-grid" style={{ marginTop: 24 }}>
+                {cnaItems.slice(0, 3).map((item) => (
+                  <article className="news-card" key={item.id}>
+                    {item.image && (
+                      <div
+                        className="news-image"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() =>
+                          setSelectedArticle({
+                            id: item.id,
+                            category: "World",
+                            title: item.title,
+                            description: item.description,
+                            content: item.description,
+                            image: item.image,
+                            url: item.url,
+                            publishedAt: item.publishedAt,
+                            sourceName: item.sourceName,
+                          })
+                        }
+                      >
+                        <img
+                          src={item.image}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                        />
+                      </div>
+                    )}
+                    <div className="news-content">
+                      <div className="story-meta-line">
+                        <span className="story-meta-accent">{item.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>CNA International</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{formatPublishedTime(item.publishedAt, hi)}</span>
+                      </div>
+                      <h3
+                        onClick={() =>
+                          setSelectedArticle({
+                            id: item.id,
+                            category: "World",
+                            title: item.title,
+                            description: item.description,
+                            content: item.description,
+                            image: item.image,
+                            url: item.url,
+                            publishedAt: item.publishedAt,
+                            sourceName: item.sourceName,
+                          })
+                        }
+                      >
+                        {item.title}
+                      </h3>
+                      <p>{item.description}</p>
+                      <button
+                        type="button"
+                        className="read-more"
+                        onClick={() =>
+                          setSelectedArticle({
+                            id: item.id,
+                            category: "World",
+                            title: item.title,
+                            description: item.description,
+                            content: item.description,
+                            image: item.image,
+                            url: item.url,
+                            publishedAt: item.publishedAt,
+                            sourceName: item.sourceName,
+                          })
+                        }
+                      >
+                        {hi ? "पूरी खबर यहीं खोलें" : "Open News"} →
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="admin-muted" style={{ marginTop: 14 }}>
+                {loadingCna
+                  ? hi
+                    ? "CNA International खबरें लोड हो रही हैं..."
+                    : "Loading CNA International headlines..."
+                  : hi
+                  ? "CNA International पेज खोलने के लिए ऊपर दिए बटन पर क्लिक करें।"
+                  : "Click above to explore live Asia and global stories."}
               </p>
-            </div>
-            <a
-              className="primary-btn"
-              href="https://www.channelnewsasia.com/international"
-              target="_blank"
-              rel="noreferrer"
-            >
-              {hi ? "CNA पर खबरें पढ़ें" : "Visit CNA International"} →
-            </a>
+            )}
           </section>
 
           <section className="about-section" id="about">
@@ -942,7 +1293,7 @@ export default function App() {
       )}
 
       <footer className="footer" id="contact">
-        <div className="container footer-inner">
+        <div className="container footer-inner footer-inner-newsletter">
           <div>
             <h2>KAL TAK</h2>
             <p>{hi ? "आपकी खबर, आपकी दुनिया।" : "Your News. Your World."}</p>
@@ -972,26 +1323,150 @@ export default function App() {
               <button type="button" className="footer-inline-btn" onClick={openLoginPage}>
                 {user ? (hi ? "खाता" : "Account") : hi ? "लॉगिन" : "Login"}
               </button>
+              {ownerVerified && (
+                <>
+                  {" · "}
+                  <button
+                    type="button"
+                    className="footer-inline-btn"
+                    onClick={() => {
+                      setView("admin");
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                  >
+                    {hi ? "एडमिन" : "Admin"}
+                  </button>
+                </>
+              )}
             </p>
+            {latestEpaper && (
+              <p>
+                <button
+                  type="button"
+                  className="footer-inline-btn footer-email-link"
+                  onClick={() => setEpaperModalOpen(true)}
+                >
+                  📰 {hi ? "आज का ई-पेपर (PDF)" : "Today's E-Paper (PDF)"}
+                </button>
+              </p>
+            )}
             <p>
-              <a
-                href="https://youtube.com/@metrixgaming-br?si=3l_pdnwMedI03u1e"
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                className="footer-inline-btn"
+                onClick={() => {
+                  setView("live");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
               >
-                YouTube Channel
-              </a>
+                ▶ {hi ? "YouTube लाइव टीवी" : "YouTube Live TV"}
+              </button>
             </p>
             <p>
-              <a href="https://www.channelnewsasia.com/international" target="_blank" rel="noreferrer">
+              <button
+                type="button"
+                className="footer-inline-btn"
+                onClick={() => {
+                  setView("cna");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+              >
                 CNA International
-              </a>
+              </button>
             </p>
           </div>
+          <NewsletterForm language={language} />
         </div>
         <AdSlot placement="footer" language={language} className="footer-ad" />
         <div className="copyright">© {new Date().getFullYear()} Kal Tak. All rights reserved.</div>
       </footer>
+
+      {selectedArticle && (
+        <div className="modal-backdrop" onClick={() => setSelectedArticle(null)}>
+          <div className="article-modal" onClick={(e) => e.stopPropagation()}>
+            <button
+              className="close-btn"
+              onClick={() => setSelectedArticle(null)}
+              aria-label="Close article"
+            >
+              ×
+            </button>
+            <div className="modal-media-wrap">
+              <NewsImage
+                src={cnaArticleDetail?.image || selectedArticle.image}
+                alt={selectedArticle.title}
+                category={selectedArticle.category}
+                categoryLabel={getCategoryLabel(selectedArticle.category)}
+              />
+            </div>
+            <div className="story-meta-line">
+              <span className="story-meta-accent">{getCategoryLabel(selectedArticle.category)}</span>
+              <span aria-hidden="true">·</span>
+              <span>{selectedArticle.sourceName}</span>
+              <span aria-hidden="true">·</span>
+              <span>{formatPublishedTime(selectedArticle.publishedAt, hi)}</span>
+            </div>
+            <h2>{cnaArticleDetail?.title || selectedArticle.title}</h2>
+            {selectedArticle.description && (
+              <p className="modal-lead">{selectedArticle.description}</p>
+            )}
+            {loadingCnaArticle && (
+              <p className="admin-muted">
+                {hi
+                  ? "पूरी खबर लोड हो रही है..."
+                  : "Loading complete news report inside Kal Tak..."}
+              </p>
+            )}
+            {cnaArticleDetail && cnaArticleDetail.paragraphs.length > 0 ? (
+              <div className="modal-article-prose">
+                {cnaArticleDetail.paragraphs.map((para, index) => (
+                  <p key={index}>{para}</p>
+                ))}
+              </div>
+            ) : (
+              selectedArticle.content &&
+              selectedArticle.content !== selectedArticle.description && (
+                <p>{selectedArticle.content}</p>
+              )
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className={isArticleSaved(selectedArticle.id) ? "save-btn saved" : "save-btn"}
+                onClick={() => void handleToggleSaveArticle(selectedArticle)}
+              >
+                {isArticleSaved(selectedArticle.id)
+                  ? hi
+                    ? "★ सहेजी गई"
+                    : "★ Saved"
+                  : hi
+                  ? "☆ खबर सहेजें"
+                  : "☆ Save Story"}
+              </button>
+              {safeExternalUrl(selectedArticle.url) && (
+                <a
+                  className="primary-btn"
+                  href={safeExternalUrl(selectedArticle.url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {hi
+                    ? `${selectedArticle.sourceName} पर मूल लिंक देखें ↗`
+                    : `View Original on ${selectedArticle.sourceName} ↗`}
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {epaperModalOpen && latestEpaper && (
+        <EPaperModal
+          language={language}
+          epaper={latestEpaper}
+          onClose={() => setEpaperModalOpen(false)}
+        />
+      )}
     </main>
   );
 }

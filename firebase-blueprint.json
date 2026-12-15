@@ -92,6 +92,257 @@
         }
       },
       "required": ["articleId", "ownerId", "category", "titleEn", "titleHi", "savedAt"]
+    },
+    "AdminArticle": {
+      "title": "AdminArticle",
+      "description": "Original bilingual article published by the Kal Tak owner",
+      "type": "object",
+      "properties": {
+        "articleId": {
+          "type": "string",
+          "description": "Article identifier",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "description": "News section category",
+          "enum": ["India", "World", "Politics", "Business", "Technology", "Sports"]
+        },
+        "titleEn": {
+          "type": "string",
+          "description": "English headline",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "titleHi": {
+          "type": "string",
+          "description": "Hindi headline",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "summaryEn": {
+          "type": "string",
+          "description": "English summary",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "summaryHi": {
+          "type": "string",
+          "description": "Hindi summary",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "contentEn": {
+          "type": "string",
+          "description": "English full article body",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "contentHi": {
+          "type": "string",
+          "description": "Hindi full article body",
+          "minLength": 1,
+          "maxLength": 10000
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Optional cover image URL",
+          "maxLength": 1000
+        },
+        "sourceName": {
+          "type": "string",
+          "description": "Editorial desk byline",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether article is publicly visible"
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Owner verified email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp"
+        }
+      },
+      "required": [
+        "articleId",
+        "category",
+        "titleEn",
+        "titleHi",
+        "summaryEn",
+        "summaryHi",
+        "contentEn",
+        "contentHi",
+        "sourceName",
+        "published",
+        "authorUid",
+        "authorEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EPaperEdition": {
+      "title": "EPaperEdition",
+      "description": "Daily newspaper PDF edition metadata published by the owner",
+      "type": "object",
+      "properties": {
+        "epaperId": {
+          "type": "string",
+          "description": "E-Paper edition key",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "titleEn": {
+          "type": "string",
+          "description": "Edition title in English",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "titleHi": {
+          "type": "string",
+          "description": "Edition title in Hindi",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "editionDate": {
+          "type": "string",
+          "description": "Edition date in YYYY-MM-DD",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "pdfUrl": {
+          "type": "string",
+          "description": "URL or server-served path for the newspaper PDF",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "sourceType": {
+          "type": "string",
+          "description": "Upload or pasted external link",
+          "enum": ["upload", "link"]
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Original PDF filename when uploaded",
+          "maxLength": 180
+        },
+        "updatedBy": {
+          "type": "string",
+          "format": "email",
+          "description": "Owner email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Update server timestamp"
+        }
+      },
+      "required": [
+        "epaperId",
+        "titleEn",
+        "titleHi",
+        "editionDate",
+        "pdfUrl",
+        "sourceType",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "NewsletterSubscriber": {
+      "title": "NewsletterSubscriber",
+      "description": "Daily headlines newsletter subscriber record",
+      "type": "object",
+      "properties": {
+        "subscriberId": {
+          "type": "string",
+          "description": "Deterministic SHA-256 hex digest of normalized email",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Subscriber email address",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "Preferred newsletter edition language",
+          "enum": ["en", "hi", "both"]
+        },
+        "subscribedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Subscription server timestamp"
+        }
+      },
+      "required": ["subscriberId", "email", "preferredLanguage", "subscribedAt"]
+    },
+    "SiteLiveSetting": {
+      "title": "SiteLiveSetting",
+      "description": "Owner-configured YouTube Live stream mode and URL override",
+      "type": "object",
+      "properties": {
+        "settingId": {
+          "type": "string",
+          "description": "Setting document identifier",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mode": {
+          "type": "string",
+          "description": "Live stream display mode",
+          "enum": ["auto", "manual", "off"]
+        },
+        "customYoutubeUrl": {
+          "type": "string",
+          "description": "Optional manual YouTube live URL or video ID",
+          "maxLength": 500
+        },
+        "streamTitle": {
+          "type": "string",
+          "description": "Optional display title for manual stream",
+          "maxLength": 180
+        },
+        "updatedBy": {
+          "type": "string",
+          "format": "email",
+          "description": "Owner email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp"
+        }
+      },
+      "required": ["settingId", "mode", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
@@ -102,6 +353,22 @@
     "/users/{userId}/savedArticles/{articleId}": {
       "schema": { "$ref": "#/entities/SavedArticle" },
       "description": "Saved/bookmarked articles scoped to each authenticated user"
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/AdminArticle" },
+      "description": "Editorial articles written by the verified site owner"
+    },
+    "/epapers/{epaperId}": {
+      "schema": { "$ref": "#/entities/EPaperEdition" },
+      "description": "Daily newspaper PDF edition metadata managed by the site owner"
+    },
+    "/newsletterSubscribers/{subscriberId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
+      "description": "Daily headlines newsletter subscribers (public create, owner-only read/delete)"
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteLiveSetting" },
+      "description": "Publicly readable site-wide settings managed by the verified owner"
     }
   }
 }

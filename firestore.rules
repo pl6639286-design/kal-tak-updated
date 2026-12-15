@@ -30,6 +30,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'pl6639286@gmail.com';
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'preferredLanguage', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'preferredLanguage', 'createdAt', 'updatedAt'])
@@ -73,6 +77,82 @@ service cloud.firestore {
         && data.savedAt is timestamp;
     }
 
+    function isValidAdminArticle(data, articleId) {
+      return data.keys().hasAll([
+          'articleId', 'category', 'titleEn', 'titleHi', 'summaryEn', 'summaryHi',
+          'contentEn', 'contentHi', 'sourceName', 'published', 'authorUid',
+          'authorEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'articleId', 'category', 'titleEn', 'titleHi', 'summaryEn', 'summaryHi',
+          'contentEn', 'contentHi', 'imageUrl', 'sourceName', 'published',
+          'authorUid', 'authorEmail', 'createdAt', 'updatedAt'
+        ])
+        && data.articleId is string
+        && data.articleId == articleId
+        && data.category in ['India', 'World', 'Politics', 'Business', 'Technology', 'Sports']
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 240
+        && data.titleHi is string && data.titleHi.size() >= 1 && data.titleHi.size() <= 240
+        && data.summaryEn is string && data.summaryEn.size() >= 1 && data.summaryEn.size() <= 600
+        && data.summaryHi is string && data.summaryHi.size() >= 1 && data.summaryHi.size() <= 600
+        && data.contentEn is string && data.contentEn.size() >= 1 && data.contentEn.size() <= 10000
+        && data.contentHi is string && data.contentHi.size() >= 1 && data.contentHi.size() <= 10000
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1000))
+        && data.sourceName is string && data.sourceName.size() >= 1 && data.sourceName.size() <= 80
+        && data.published is bool
+        && data.authorUid is string && data.authorUid == request.auth.uid
+        && data.authorEmail is string && data.authorEmail == request.auth.token.email
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEPaper(data, epaperId) {
+      return data.keys().hasAll([
+          'epaperId', 'titleEn', 'titleHi', 'editionDate', 'pdfUrl',
+          'sourceType', 'updatedBy', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'epaperId', 'titleEn', 'titleHi', 'editionDate', 'pdfUrl',
+          'sourceType', 'fileName', 'updatedBy', 'updatedAt'
+        ])
+        && data.epaperId is string
+        && data.epaperId == epaperId
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 180
+        && data.titleHi is string && data.titleHi.size() >= 1 && data.titleHi.size() <= 180
+        && data.editionDate is string && data.editionDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.pdfUrl is string && data.pdfUrl.size() >= 1 && data.pdfUrl.size() <= 1500
+        && data.sourceType in ['upload', 'link']
+        && (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 180))
+        && data.updatedBy is string && data.updatedBy == request.auth.token.email
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriber(data, subscriberId) {
+      return data.keys().hasAll(['subscriberId', 'email', 'preferredLanguage', 'subscribedAt'])
+        && data.keys().hasOnly(['subscriberId', 'email', 'preferredLanguage', 'subscribedAt'])
+        && data.subscriberId is string
+        && data.subscriberId == subscriberId
+        && data.subscriberId.matches('^[a-f0-9]{64}$')
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+        && data.preferredLanguage in ['en', 'hi', 'both']
+        && data.subscribedAt is timestamp;
+    }
+
+    function isValidLiveSetting(data, settingId) {
+      return data.keys().hasAll(['settingId', 'mode', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['settingId', 'mode', 'customYoutubeUrl', 'streamTitle', 'updatedBy', 'updatedAt'])
+        && data.settingId is string
+        && data.settingId == settingId
+        && data.mode in ['auto', 'manual', 'off']
+        && (!('customYoutubeUrl' in data) || (data.customYoutubeUrl is string && data.customYoutubeUrl.size() <= 500))
+        && (!('streamTitle' in data) || (data.streamTitle is string && data.streamTitle.size() <= 180))
+        && data.updatedBy is string && data.updatedBy == request.auth.token.email
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -112,6 +192,54 @@ service cloud.firestore {
           && isValidId(articleId)
           && existing().ownerId == request.auth.uid;
       }
+    }
+
+    match /articles/{articleId} {
+      allow get: if isValidId(articleId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(articleId)
+        && isValidAdminArticle(incoming(), articleId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(articleId)
+        && isValidAdminArticle(incoming(), articleId)
+        && incoming().articleId == existing().articleId
+        && incoming().authorUid == existing().authorUid
+        && incoming().authorEmail == existing().authorEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(articleId);
+    }
+
+    match /epapers/{epaperId} {
+      allow get: if isValidId(epaperId);
+      allow list: if true;
+      allow create, update: if isAdmin()
+        && isValidId(epaperId)
+        && isValidEPaper(incoming(), epaperId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(epaperId);
+    }
+
+    match /newsletterSubscribers/{subscriberId} {
+      allow get: if isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidSubscriber(incoming(), subscriberId)
+        && incoming().subscribedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isAdmin()
+        && isValidId(settingId)
+        && isValidLiveSetting(incoming(), settingId)
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(settingId);
     }
   }
 }

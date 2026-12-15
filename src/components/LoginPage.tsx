@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { auth, googleProvider, signInWithPopup, signOut, type User } from "../firebase";
+import { isVerifiedOwner } from "../types/editorial";
 
 type Language = "en" | "hi";
 
@@ -10,6 +11,7 @@ type LoginPageProps = {
   savedCount: number;
   promptReason?: string | null;
   onBackToHome: () => void;
+  onOpenAdmin?: () => void;
 };
 
 export default function LoginPage({
@@ -19,8 +21,10 @@ export default function LoginPage({
   savedCount,
   promptReason,
   onBackToHome,
+  onOpenAdmin,
 }: LoginPageProps) {
   const hi = language === "hi";
+  const ownerVerified = isVerifiedOwner(user);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -142,6 +146,11 @@ export default function LoginPage({
                 <button type="button" className="primary-btn" onClick={onBackToHome}>
                   {hi ? "ताजा खबरें पढ़ें" : "Browse Latest News"} →
                 </button>
+                {ownerVerified && onOpenAdmin && (
+                  <button type="button" className="admin-header-btn" onClick={onOpenAdmin}>
+                    {hi ? "एडमिन पैनल खोलें" : "Open Admin Panel"}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="secondary-btn"

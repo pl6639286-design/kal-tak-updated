@@ -6,8 +6,10 @@ type CityConfig = {
   id: string;
   nameEn: string;
   nameHi: string;
+  country?: string;
   lat: number;
   lon: number;
+  isCustom?: boolean;
 };
 
 type DailyForecast = {
@@ -27,15 +29,25 @@ type CityWeather = {
   daily: DailyForecast[];
 };
 
+type GeocodeResult = {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  country?: string;
+  country_code?: string;
+  admin1?: string;
+};
+
 const INDIAN_CITIES: CityConfig[] = [
-  { id: "delhi", nameEn: "New Delhi", nameHi: "नई दिल्ली", lat: 28.6139, lon: 77.209 },
-  { id: "mumbai", nameEn: "Mumbai", nameHi: "मुंबई", lat: 19.076, lon: 72.8777 },
-  { id: "bengaluru", nameEn: "Bengaluru", nameHi: "बेंगलुरु", lat: 12.9716, lon: 77.5946 },
-  { id: "kolkata", nameEn: "Kolkata", nameHi: "कोलकाता", lat: 22.5726, lon: 88.3639 },
-  { id: "chennai", nameEn: "Chennai", nameHi: "चेन्नई", lat: 13.0827, lon: 80.2707 },
-  { id: "hyderabad", nameEn: "Hyderabad", nameHi: "हैदराबाद", lat: 17.385, lon: 78.4867 },
-  { id: "jaipur", nameEn: "Jaipur", nameHi: "जयपुर", lat: 26.9124, lon: 75.7873 },
-  { id: "lucknow", nameEn: "Lucknow", nameHi: "लखनऊ", lat: 26.8467, lon: 80.9462 },
+  { id: "delhi", nameEn: "New Delhi", nameHi: "नई दिल्ली", country: "India", lat: 28.6139, lon: 77.209 },
+  { id: "mumbai", nameEn: "Mumbai", nameHi: "मुंबई", country: "India", lat: 19.076, lon: 72.8777 },
+  { id: "bengaluru", nameEn: "Bengaluru", nameHi: "बेंगलुरु", country: "India", lat: 12.9716, lon: 77.5946 },
+  { id: "kolkata", nameEn: "Kolkata", nameHi: "कोलकाता", country: "India", lat: 22.5726, lon: 88.3639 },
+  { id: "chennai", nameEn: "Chennai", nameHi: "चेन्नई", country: "India", lat: 13.0827, lon: 80.2707 },
+  { id: "hyderabad", nameEn: "Hyderabad", nameHi: "हैदराबाद", country: "India", lat: 17.385, lon: 78.4867 },
+  { id: "jaipur", nameEn: "Jaipur", nameHi: "जयपुर", country: "India", lat: 26.9124, lon: 75.7873 },
+  { id: "lucknow", nameEn: "Lucknow", nameHi: "लखनऊ", country: "India", lat: 26.8467, lon: 80.9462 },
 ];
 
 function describeWeather(code: number, hi: boolean): { icon: string; label: string } {
@@ -54,9 +66,12 @@ function describeWeather(code: number, hi: boolean): { icon: string; label: stri
 
 function formatDay(dateStr: string, index: number, hi: boolean): string {
   if (index === 0) return hi ? "आज" : "Today";
-  const parsed = new Date(`${dateStr}T00:00:00+05:30`);
+  const parts = dateStr.split("-").map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return dateStr;
+  const parsed = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0));
   return new Intl.DateTimeFormat(hi ? "hi-IN" : "en-IN", {
     weekday: "short",
+    timeZone: "UTC",
   }).format(parsed);
 }
 
@@ -67,11 +82,63 @@ type WeatherWidgetProps = {
 export default function WeatherWidget({ language }: WeatherWidgetProps) {
   const hi = language === "hi";
   const [selectedCityId, setSelectedCityId] = useState<string>("delhi");
+  const [customCity, setCustomCity] = useState<CityConfig | null>(null);
   const [weatherMap, setWeatherMap] = useState<Record<string, CityWeather>>({});
   const [loading, setLoading] = useState<boolean>(true);
+  const [loadingCustom, setLoadingCustom] = useState<boolean>(false);
   const [error, setError] = useState<boolean>(false);
   const [open, setOpen] = useState<boolean>(false);
+
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [searchResults, setSearchResults] = useState<GeocodeResult[]>([]);
+  const [searching, setSearching] = useState<boolean>(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
   const containerRef = useRef<HTMLDivElement>(null);
+
+  const parseForecastEntry = (cityId: string, entry: any): CityWeather | null => {
+    if (!entry?.current || !entry?.daily) return null;
+    const daily: DailyForecast[] = (entry.daily.time || []).map(
+      (date: string, dayIdx: number) => ({
+        date,
+        code: Number(entry.daily.weather_code?.[dayIdx] ?? 0),
+        tempMax: Math.round(Number(entry.daily.temperature_2m_max?.[dayIdx] ?? 0)),
+        tempMin: Math.round(Number(entry.daily.temperature_2m_min?.[dayIdx] ?? 0)),
+      })
+    );
+    return {
+      cityId,
+      temperature: Math.round(Number(entry.current.temperature_2m)),
+      apparentTemperature: Math.round(Number(entry.current.apparent_temperature)),
+      humidity: Math.round(Number(entry.current.relative_humidity_2m)),
+      windSpeed: Math.round(Number(entry.current.wind_speed_10m)),
+      weatherCode: Number(entry.current.weather_code),
+      daily,
+    };
+  };
+
+  const fetchCustomCityWeather = async (city: CityConfig) => {
+    setLoadingCustom(true);
+    setError(false);
+    try {
+      const url =
+        `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}` +
+        `&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code` +
+        `&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const payload = await res.json();
+      const parsed = parseForecastEntry(city.id, payload);
+      if (parsed) {
+        setWeatherMap((prev) => ({ ...prev, [city.id]: parsed }));
+      }
+    } catch (err) {
+      console.error("Failed to fetch custom global city weather:", err);
+      setError(true);
+    } finally {
+      setLoadingCustom(false);
+    }
+  };
 
   const fetchAllCitiesWeather = async () => {
     setLoading(true);
@@ -91,30 +158,17 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
       const nextMap: Record<string, CityWeather> = {};
 
       INDIAN_CITIES.forEach((city, idx) => {
-        const entry = list[idx];
-        if (!entry?.current || !entry?.daily) return;
-        const daily: DailyForecast[] = (entry.daily.time || []).map(
-          (date: string, dayIdx: number) => ({
-            date,
-            code: Number(entry.daily.weather_code?.[dayIdx] ?? 0),
-            tempMax: Math.round(Number(entry.daily.temperature_2m_max?.[dayIdx] ?? 0)),
-            tempMin: Math.round(Number(entry.daily.temperature_2m_min?.[dayIdx] ?? 0)),
-          })
-        );
-        nextMap[city.id] = {
-          cityId: city.id,
-          temperature: Math.round(Number(entry.current.temperature_2m)),
-          apparentTemperature: Math.round(Number(entry.current.apparent_temperature)),
-          humidity: Math.round(Number(entry.current.relative_humidity_2m)),
-          windSpeed: Math.round(Number(entry.current.wind_speed_10m)),
-          weatherCode: Number(entry.current.weather_code),
-          daily,
-        };
+        const parsed = parseForecastEntry(city.id, list[idx]);
+        if (parsed) nextMap[city.id] = parsed;
       });
 
-      setWeatherMap(nextMap);
+      setWeatherMap((prev) => ({ ...prev, ...nextMap }));
+
+      if (customCity && selectedCityId === customCity.id) {
+        await fetchCustomCityWeather(customCity);
+      }
     } catch (err) {
-      console.error("Failed to fetch live Indian city weather:", err);
+      console.error("Failed to fetch live weather:", err);
       setError(true);
     } finally {
       setLoading(false);
@@ -139,8 +193,70 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (q.length < 2) {
+      setSearchResults([]);
+      setSearchError(null);
+      setSearching(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      setSearchError(null);
+      try {
+        const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+          q
+        )}&count=6&language=en&format=json`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json()) as { results?: GeocodeResult[] };
+        if (!cancelled) {
+          setSearchResults(Array.isArray(data.results) ? data.results : []);
+        }
+      } catch {
+        if (!cancelled) {
+          setSearchResults([]);
+          setSearchError(
+            hi ? "स्थान खोजने में समस्या आई। पुनः प्रयास करें।" : "Location search failed. Try again."
+          );
+        }
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchQuery, hi]);
+
+  const handleSelectGlobalLocation = async (item: GeocodeResult) => {
+    const cityId = `global-${item.id}`;
+    const newCity: CityConfig = {
+      id: cityId,
+      nameEn: item.name,
+      nameHi: item.name,
+      country: item.country,
+      lat: item.latitude,
+      lon: item.longitude,
+      isCustom: true,
+    };
+    setCustomCity(newCity);
+    setSelectedCityId(cityId);
+    setSearchQuery("");
+    setSearchResults([]);
+    await fetchCustomCityWeather(newCity);
+  };
+
   const activeCity =
-    INDIAN_CITIES.find((c) => c.id === selectedCityId) ?? INDIAN_CITIES[0];
+    (customCity && selectedCityId === customCity.id ? customCity : null) ||
+    INDIAN_CITIES.find((c) => c.id === selectedCityId) ||
+    INDIAN_CITIES[0];
+
   const activeWeather = weatherMap[activeCity.id];
   const activeDesc = activeWeather
     ? describeWeather(activeWeather.weatherCode, hi)
@@ -153,7 +269,7 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
         className="weather-trigger"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
-        aria-label={hi ? "भारत के प्रमुख शहरों का मौसम देखें" : "View live Indian cities weather forecast"}
+        aria-label={hi ? "भारत और विश्व के मौसम का हाल देखें" : "View live Indian and global weather forecast"}
       >
         <span className="weather-icon" aria-hidden="true">
           {activeDesc.icon}
@@ -161,7 +277,7 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
         <span className="weather-trigger-text">
           <strong>{hi ? activeCity.nameHi : activeCity.nameEn}</strong>
           <small>
-            {loading && !activeWeather
+            {(loading || loadingCustom) && !activeWeather
               ? hi
                 ? "लोड..."
                 : "Loading..."
@@ -181,9 +297,20 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
         <div className="weather-popover" role="region" aria-label={hi ? "मौसम पूर्वानुमान" : "Weather Forecast"}>
           <div className="weather-popover-header">
             <div>
-              <span className="eyebrow">{hi ? "लाइव भारतीय मौसम" : "LIVE INDIA WEATHER"}</span>
+              <span className="eyebrow">
+                {activeCity.isCustom
+                  ? hi
+                    ? "विश्व मौसम खोज"
+                    : "GLOBAL LIVE WEATHER"
+                  : hi
+                  ? "लाइव भारतीय मौसम"
+                  : "LIVE INDIA WEATHER"}
+              </span>
               <h3>
                 {activeDesc.icon} {hi ? activeCity.nameHi : activeCity.nameEn}
+                {activeCity.country && activeCity.isCustom ? (
+                  <small className="weather-country-subtitle"> · {activeCity.country}</small>
+                ) : null}
               </h3>
             </div>
             <button
@@ -194,6 +321,68 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
             >
               ↻ {hi ? "रिफ्रेश" : "Refresh"}
             </button>
+          </div>
+
+          <div className="weather-search-wrap">
+            <div className="weather-search-input-row">
+              <span aria-hidden="true">⌕</span>
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  hi
+                    ? "कोई भी देश या शहर खोजें (London, Tokyo, Dubai)..."
+                    : "Search any country or city worldwide..."
+                }
+                aria-label={hi ? "देश या शहर खोजें" : "Search country or city"}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="weather-search-clear"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setSearchResults([]);
+                  }}
+                  aria-label="Clear search"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
+            {(searching || searchError || searchQuery.trim().length >= 2) && (
+              <div className="weather-search-results">
+                {searching && (
+                  <div className="weather-search-status">
+                    {hi ? "शहर खोजे जा रहे हैं..." : "Searching global locations..."}
+                  </div>
+                )}
+                {!searching && searchError && (
+                  <div className="weather-search-status error">{searchError}</div>
+                )}
+                {!searching && !searchError && searchResults.length === 0 && (
+                  <div className="weather-search-status">
+                    {hi ? "कोई शहर या देश नहीं मिला।" : "No matching city or country found."}
+                  </div>
+                )}
+                {!searching &&
+                  searchResults.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      className="weather-search-item"
+                      onClick={() => void handleSelectGlobalLocation(item)}
+                    >
+                      <strong>{item.name}</strong>
+                      <span>
+                        {[item.admin1, item.country].filter(Boolean).join(", ")}
+                      </span>
+                    </button>
+                  ))}
+              </div>
+            )}
           </div>
 
           {error && !activeWeather ? (
@@ -262,6 +451,25 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
                   {hi ? "प्रमुख भारतीय शहर" : "Major Indian Cities"}
                 </div>
                 <div className="weather-cities-grid">
+                  {customCity && (
+                    <button
+                      type="button"
+                      className={
+                        selectedCityId === customCity.id
+                          ? "weather-city-chip active weather-city-chip-wide"
+                          : "weather-city-chip weather-city-chip-wide"
+                      }
+                      onClick={() => setSelectedCityId(customCity.id)}
+                    >
+                      <span className="city-chip-name">
+                        🌐 {customCity.nameEn}
+                        {customCity.country ? `, ${customCity.country}` : ""}
+                      </span>
+                      <span className="city-chip-temp">
+                        {weatherMap[customCity.id] ? `${weatherMap[customCity.id].temperature}°C` : "--"}
+                      </span>
+                    </button>
+                  )}
                   {INDIAN_CITIES.map((city) => {
                     const cw = weatherMap[city.id];
                     const desc = cw ? describeWeather(cw.weatherCode, hi) : null;
