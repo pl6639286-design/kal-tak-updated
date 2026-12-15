@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Analytics } from "@vercel/analytics/react";
 import AdminPanel from "./components/AdminPanel";
 import AdSlot from "./components/AdSlot";
 import CnaInternationalView from "./components/CnaInternationalView";
@@ -1477,6 +1478,7 @@ export default function App() {
           onClose={() => setEpaperModalOpen(false)}
         />
       )}
+      <Analytics />
     </main>
   );
 }
