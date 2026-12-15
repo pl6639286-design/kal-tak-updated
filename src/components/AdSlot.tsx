@@ -10,6 +10,7 @@ declare global {
 }
 
 const CLIENT_ID_PATTERN = /^ca-pub-\d{10,20}$/;
+const DEFAULT_ADSENSE_CLIENT_ID = "ca-pub-9896820430349644";
 
 type AdSlotProps = {
   placement: AdPlacement;
@@ -22,7 +23,7 @@ export default function AdSlot({ placement, language, className = "" }: AdSlotPr
   const pushedRef = useRef(false);
 
   const rawClientId = (import.meta.env.VITE_ADSENSE_CLIENT_ID as string | undefined)?.trim() || "";
-  const clientId = CLIENT_ID_PATTERN.test(rawClientId) ? rawClientId : "";
+  const clientId = CLIENT_ID_PATTERN.test(rawClientId) ? rawClientId : DEFAULT_ADSENSE_CLIENT_ID;
 
   const slotMap: Record<AdPlacement, string> = {
     top: ((import.meta.env.VITE_ADSENSE_SLOT_TOP as string | undefined) || "").trim(),
@@ -36,7 +37,7 @@ export default function AdSlot({ placement, language, className = "" }: AdSlotPr
     if (!clientId) return;
 
     const existingScript = document.querySelector<HTMLScriptElement>(
-      'script[data-kaltak-adsense="true"]'
+      'script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]'
     );
     if (!existingScript) {
       const script = document.createElement("script");
