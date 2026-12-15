@@ -28,6 +28,7 @@ import {
   type NewsletterSubscriberDoc,
   type SiteLiveSettingDoc,
 } from "../types/editorial";
+import { safeFetchJson } from "../utils/http";
 
 type AdminPanelProps = {
   language: Language;
@@ -394,34 +395,43 @@ export default function AdminPanel({
             type: "error",
             text: hi ? "कृपया अपलोड करने के लिए एक PDF फ़ाइल चुनें।" : "Please choose a PDF file to upload.",
           });
-          setSavingEpaper(false);
           return;
         }
-        const idToken = await user.getIdToken();
-        const uploadRes = await fetch("/api/admin/epaper-upload", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/pdf",
-            Authorization: `Bearer ${idToken}`,
-            "X-File-Name": encodeURIComponent(selectedPdfFile.name),
-          },
-          body: selectedPdfFile,
-        });
-        const uploadData = (await uploadRes.json()) as {
-          pdfUrl?: string;
-          fileName?: string;
-          error?: string;
-        };
-        if (!uploadRes.ok || !uploadData.pdfUrl) {
+        try {
+          const idToken = await user.getIdToken();
+          const uploadRes = await safeFetchJson<{
+            pdfUrl?: string;
+            fileName?: string;
+            error?: string;
+          }>("/api/admin/epaper-upload", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/pdf",
+              Authorization: `Bearer ${idToken}`,
+              "X-File-Name": encodeURIComponent(selectedPdfFile.name),
+            },
+            body: selectedPdfFile,
+          });
+          if (!uploadRes.ok || !uploadRes.data.pdfUrl) {
+            setStatusMsg({
+              type: "error",
+              text:
+                (!uploadRes.ok ? uploadRes.errorText : "") ||
+                (hi ? "PDF अपलोड विफल रहा।" : "PDF upload failed."),
+            });
+            return;
+          }
+          finalPdfUrl = uploadRes.data.pdfUrl;
+          uploadedFileName = uploadRes.data.fileName;
+        } catch {
           setStatusMsg({
             type: "error",
-            text: uploadData.error || (hi ? "PDF अपलोड विफल रहा।" : "PDF upload failed."),
+            text: hi
+              ? "PDF सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।"
+              : "Could not reach the PDF upload endpoint. Please try again.",
           });
-          setSavingEpaper(false);
           return;
         }
-        finalPdfUrl = uploadData.pdfUrl;
-        uploadedFileName = uploadData.fileName;
       } else {
         const cleanUrl = safeUrlOrRelativePdf(epaperLinkUrl);
         if (!cleanUrl) {
@@ -431,7 +441,6 @@ export default function AdminPanel({
               ? "कृपया मान्य https:// या http:// PDF लिंक दर्ज करें।"
               : "Please enter a valid https:// or http:// PDF link.",
           });
-          setSavingEpaper(false);
           return;
         }
         finalPdfUrl = cleanUrl;
@@ -451,7 +460,12 @@ export default function AdminPanel({
         epaperPayload.fileName = uploadedFileName.slice(0, 180);
       }
 
-      await setDoc(doc(db, "epapers", "latest"), epaperPayload);
+      try {
+        await setDoc(doc(db, "epapers", "latest"), epaperPayload);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, "epapers/latest");
+      }
+
       setSelectedPdfFile(null);
       setStatusMsg({
         type: "success",
@@ -459,8 +473,6 @@ export default function AdminPanel({
           ? "आज का ई-पेपर (PDF) अपडेट हो गया है और पाठकों के लिए उपलब्ध है।"
           : "Today's E-Paper (PDF) has been updated and is live for readers.",
       });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, "epapers/latest");
     } finally {
       setSavingEpaper(false);
     }

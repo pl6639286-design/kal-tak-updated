@@ -27,14 +27,17 @@ export default function LoginPage({
   const ownerVerified = isVerifiedOwner(user);
   const [busy, setBusy] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [showNewTabHelp, setShowNewTabHelp] = useState(false);
 
   const handleGoogleLogin = async () => {
     setBusy(true);
     setErrorMessage(null);
+    setShowNewTabHelp(false);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const code = (err as { code?: string })?.code;
+      const authErr = err as { code?: string; message?: string };
+      const code = authErr?.code || "";
       if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
         setErrorMessage(
           hi
@@ -42,16 +45,49 @@ export default function LoginPage({
             : "Sign-in window was closed. Please try again."
         );
       } else if (code === "auth/popup-blocked") {
+        setShowNewTabHelp(true);
         setErrorMessage(
           hi
-            ? "ब्राउज़र ने पॉपअप ब्लॉक किया है। कृपया पॉपअप की अनुमति दें।"
-            : "Popup was blocked by your browser. Please allow popups and try again."
+            ? "ब्राउज़र ने लॉगिन पॉपअप ब्लॉक कर दिया है। पॉपअप की अनुमति दें या नीचे नए टैब में खोलें।"
+            : "Popup was blocked by your browser. Allow popups or open Kal Tak in a new tab below to sign in."
+        );
+      } else if (code === "auth/unauthorized-domain") {
+        const host = typeof window !== "undefined" ? window.location.hostname : "";
+        setErrorMessage(
+          hi
+            ? `यह डोमेन (${host}) Firebase लॉगिन के लिए अधिकृत नहीं है। (${code})`
+            : `This domain (${host}) is not authorized in Firebase Auth settings. (${code})`
+        );
+      } else if (
+        code === "auth/internal-error" ||
+        code === "auth/web-storage-unsupported" ||
+        code === "auth/operation-not-supported-in-this-environment"
+      ) {
+        setShowNewTabHelp(true);
+        setErrorMessage(
+          hi
+            ? `एम्बेडेड प्रीव्यू में ब्राउज़र ने लॉगिन सत्र रोक दिया (${code})। कृपया नीचे दिए बटन से वेबसाइट को नए टैब में खोलकर लॉगिन करें।`
+            : `Browser blocked sign-in inside the embedded frame (${code}). Please open Kal Tak in a new browser tab below and sign in.`
+        );
+      } else if (code === "auth/network-request-failed") {
+        setErrorMessage(
+          hi
+            ? "नेटवर्क त्रुटि: Google लॉगिन सर्वर से संपर्क नहीं हो सका। इंटरनेट या ऐड-ब्लॉकर जांचें।"
+            : "Network error reaching Google Sign-In. Please check your connection or disable ad/script blockers."
+        );
+      } else if (code === "auth/operation-not-allowed") {
+        setErrorMessage(
+          hi
+            ? "Firebase में Google लॉगिन सक्षम नहीं है (auth/operation-not-allowed)।"
+            : "Google Sign-In is not enabled in Firebase Authentication (auth/operation-not-allowed)."
         );
       } else {
+        setShowNewTabHelp(true);
+        const detail = code ? ` (${code})` : "";
         setErrorMessage(
           hi
-            ? "लॉगिन करने में समस्या आई। कृपया पुनः प्रयास करें।"
-            : "Unable to sign in right now. Please try again."
+            ? `लॉगिन करने में समस्या आई${detail}। कृपया पुनः प्रयास करें या नए टैब में खोलें।`
+            : `Unable to sign in right now${detail}. Please try again or open in a new tab.`
         );
       }
       console.error("Google Sign-In error:", err);
@@ -178,7 +214,21 @@ export default function LoginPage({
                     : "Sign in to save articles and personalize your Kal Tak experience.")}
               </p>
 
-              {errorMessage && <div className="login-error">{errorMessage}</div>}
+              {errorMessage && (
+                <div className="login-error">
+                  <p>{errorMessage}</p>
+                  {showNewTabHelp && typeof window !== "undefined" && (
+                    <a
+                      href={window.location.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="login-newtab-link"
+                    >
+                      {hi ? "नए टैब में खोलकर लॉगिन करें ↗" : "Open Kal Tak in New Tab to Sign In ↗"}
+                    </a>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"

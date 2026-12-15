@@ -506,9 +506,20 @@ button { font: inherit; cursor: pointer; }
   border: 1px solid #fecaca;
   color: #b91c1c;
   padding: 11px 14px;
-  border-radius: 8px;
+  border-radius: 2px;
   font-size: 13px;
   margin-bottom: 16px;
+}
+.login-error p {
+  margin: 0;
+  line-height: 1.5;
+}
+.login-newtab-link {
+  display: inline-block;
+  margin-top: 8px;
+  font-weight: 700;
+  color: #b91c1c;
+  text-decoration: underline;
 }
 .login-security-note {
   margin-top: 22px;

@@ -37,6 +37,7 @@ import {
   type SiteLiveSettingDoc,
   type YouTubeLiveStatus,
 } from "./types/editorial";
+import { safeFetchJson } from "./utils/http";
 
 type ViewMode = "home" | "login" | "admin" | "live" | "cna";
 
@@ -316,11 +317,12 @@ export default function App() {
         });
         if (debouncedSearch) params.set("q", debouncedSearch);
 
-        const res = await fetch(`/api/news?${params.toString()}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { articles?: ArticleItem[] };
+        const res = await safeFetchJson<{ articles?: ArticleItem[] }>(
+          `/api/news?${params.toString()}`
+        );
+        if (!res.ok) throw new Error(res.errorText || `HTTP ${res.status}`);
         if (!cancelled) {
-          setLiveArticles(Array.isArray(data.articles) ? data.articles : []);
+          setLiveArticles(Array.isArray(res.data.articles) ? res.data.articles : []);
         }
       } catch (err) {
         console.warn("Live news request failed, showing starter feed:", err);
@@ -345,6 +347,10 @@ export default function App() {
 
       if (!nextUser) {
         setSavedArticlesMap({});
+        return;
+      }
+
+      if (!nextUser.emailVerified || !nextUser.email) {
         return;
       }
 
@@ -467,10 +473,9 @@ export default function App() {
 
   const fetchYoutubeLiveStatus = async () => {
     try {
-      const res = await fetch("/api/youtube-live");
+      const res = await safeFetchJson<YouTubeLiveStatus>("/api/youtube-live");
       if (!res.ok) return;
-      const data = (await res.json()) as YouTubeLiveStatus;
-      setYoutubeLiveStatus(data);
+      setYoutubeLiveStatus(res.data);
     } catch {
       // Non-fatal polling error
     }
@@ -488,15 +493,19 @@ export default function App() {
     setLoadingCna(true);
     setCnaError(null);
     try {
-      const res = await fetch("/api/cna/feed");
-      const data = (await res.json()) as { items?: CnaFeedItem[]; error?: string };
+      const res = await safeFetchJson<{ items?: CnaFeedItem[]; error?: string }>(
+        "/api/cna/feed"
+      );
       if (!res.ok) {
-        throw new Error(data.error || `HTTP ${res.status}`);
+        throw new Error(res.errorText || `HTTP ${res.status}`);
       }
-      setCnaItems(Array.isArray(data.items) ? data.items : []);
+      setCnaItems(Array.isArray(res.data.items) ? res.data.items : []);
     } catch (err) {
+      console.warn("CNA International feed unavailable:", err);
       setCnaError(
-        err instanceof Error ? err.message : "Could not load CNA International feed."
+        language === "hi"
+          ? "CNA International खबरें अभी लोड नहीं हो सकीं। कृपया पुनः प्रयास करें।"
+          : "CNA International feed is temporarily unavailable. Please try again."
       );
     } finally {
       setLoadingCna(false);
@@ -521,11 +530,12 @@ export default function App() {
 
     const loadFullCna = async () => {
       try {
-        const res = await fetch(`/api/cna/article?url=${encodeURIComponent(articleUrl)}`);
+        const res = await safeFetchJson<CnaArticleDetail>(
+          `/api/cna/article?url=${encodeURIComponent(articleUrl)}`
+        );
         if (!res.ok) return;
-        const data = (await res.json()) as CnaArticleDetail;
         if (!cancelled) {
-          setCnaArticleDetail(data);
+          setCnaArticleDetail(res.data);
         }
       } catch {
         // Fallback cleanly to RSS summary if full article fetch fails

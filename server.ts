@@ -49,9 +49,17 @@ async function verifyAdminIdToken(
     if (!lookupRes.ok) {
       return { ok: false, status: 401, error: "Invalid or expired Firebase session." };
     }
-    const payload = (await lookupRes.json()) as {
+    const rawLookup = await lookupRes.text();
+    let payload: {
       users?: Array<{ email?: string; emailVerified?: boolean; disabled?: boolean }>;
     };
+    try {
+      payload = JSON.parse(rawLookup) as {
+        users?: Array<{ email?: string; emailVerified?: boolean; disabled?: boolean }>;
+      };
+    } catch {
+      return { ok: false, status: 502, error: "Invalid authentication response from Firebase." };
+    }
     const account = payload.users?.[0];
     if (!account || account.disabled) {
       return { ok: false, status: 401, error: "User account not found." };
@@ -281,7 +289,8 @@ async function fetchFromNewsApi(
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) return null;
-    const payload = (await response.json()) as {
+    const rawBody = await response.text();
+    let payload: {
       status?: string;
       articles?: Array<{
         title?: string;
@@ -293,6 +302,11 @@ async function fetchFromNewsApi(
         source?: { name?: string };
       }>;
     };
+    try {
+      payload = JSON.parse(rawBody) as typeof payload;
+    } catch {
+      return null;
+    }
     if (payload.status !== "ok" || !Array.isArray(payload.articles)) return null;
     return payload.articles
       .filter((a) => a.title && a.title !== "[Removed]")
@@ -378,10 +392,11 @@ async function startServer() {
       }
     }
 
-    res.json({
+    const fallbackPayload: NewsResponseDto = {
       articles: [],
       provider: "fallback",
-    } satisfies NewsResponseDto);
+    };
+    res.json(fallbackPayload);
   });
 
   app.post(
@@ -854,11 +869,33 @@ async function startServer() {
     }
   });
 
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "API endpoint not found." });
+  });
+
+  app.use(
+    "/api",
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      console.error("API error:", err instanceof Error ? err.message : err);
+      res.status(500).json({ error: "Unexpected server error." });
+    }
+  );
+
   if (process.env.NODE_ENV === "production") {
     const distDir = path.resolve(__dirname, "dist");
+    const indexHtml = path.join(distDir, "index.html");
     app.use(express.static(distDir));
     app.get("*", (_req, res) => {
-      res.sendFile(path.join(distDir, "index.html"));
+      if (fs.existsSync(indexHtml)) {
+        res.sendFile(indexHtml);
+      } else {
+        res.status(503).send("Build artifacts not found. Run npm run build.");
+      }
     });
   } else {
     const { createServer: createViteServer } = await import("vite");

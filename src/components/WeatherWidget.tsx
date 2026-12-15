@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { safeFetchJson } from "../utils/http";
 
 type Language = "en" | "hi";
 
@@ -125,10 +126,9 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
         `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}` +
         `&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code` +
         `&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5`;
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const payload = await res.json();
-      const parsed = parseForecastEntry(city.id, payload);
+      const res = await safeFetchJson<unknown>(url);
+      if (!res.ok) throw new Error(res.errorText || `HTTP ${res.status}`);
+      const parsed = parseForecastEntry(city.id, res.data);
       if (parsed) {
         setWeatherMap((prev) => ({ ...prev, [city.id]: parsed }));
       }
@@ -151,9 +151,9 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
         `&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code` +
         `&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Asia%2FKolkata&forecast_days=5`;
 
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const payload = await res.json();
+      const res = await safeFetchJson<unknown>(url);
+      if (!res.ok) throw new Error(res.errorText || `HTTP ${res.status}`);
+      const payload = res.data;
       const list = Array.isArray(payload) ? payload : [payload];
       const nextMap: Record<string, CityWeather> = {};
 
@@ -210,11 +210,10 @@ export default function WeatherWidget({ language }: WeatherWidgetProps) {
         const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
           q
         )}&count=6&language=en&format=json`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json()) as { results?: GeocodeResult[] };
+        const res = await safeFetchJson<{ results?: GeocodeResult[] }>(url);
+        if (!res.ok) throw new Error(res.errorText || `HTTP ${res.status}`);
         if (!cancelled) {
-          setSearchResults(Array.isArray(data.results) ? data.results : []);
+          setSearchResults(Array.isArray(res.data.results) ? res.data.results : []);
         }
       } catch {
         if (!cancelled) {
